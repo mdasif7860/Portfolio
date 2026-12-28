@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { FaEnvelope, FaLinkedinIn, FaWhatsapp } from "react-icons/fa";
 
 const WHATSAPP_URL = "https://wa.me/918090642382";
@@ -20,7 +20,7 @@ const skills = [
   },
 ];
 
-// Add only reviews that MD Asif has approved for publication.
+// Add only manually approved reviews here; the submission form does not save reviews.
 const reviews = [];
 
 const projects = [
@@ -49,7 +49,7 @@ const projects = [
     category: "Travel discovery",
     description:
       "A React travel website for browsing destination inspiration and trip stories, with a travel-planning call to action.",
-    role: "React.js website development",
+    role: "Website Development",
     features: [
       "Destination discovery",
       "Featured trips and travel stories",
@@ -284,112 +284,278 @@ function SkillGroups() {
 }
 
 function ReviewSection() {
-  const [formOpen, setFormOpen] = useState(false);
+  const dialogRef = useRef(null);
+  const closeTimerRef = useRef(null);
+  const [isClosing, setIsClosing] = useState(false);
+  const [rating, setRating] = useState(0);
+  const [reviewRole, setReviewRole] = useState("");
   const [reviewText, setReviewText] = useState("");
+  const [formFeedback, setFormFeedback] = useState("");
   const [reviewStatus, setReviewStatus] = useState("");
+  const hasApprovedReviews = reviews.length > 0;
+
+  useEffect(() => () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+  }, []);
+
+  function openReviewModal() {
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.open) return;
+    setFormFeedback("");
+    setIsClosing(false);
+    try {
+      dialog.showModal();
+    } catch {
+      setReviewStatus("Your browser could not open the review form. Please contact me on WhatsApp instead.");
+    }
+  }
+
+  function closeReviewModal() {
+    const dialog = dialogRef.current;
+    if (!dialog?.open || closeTimerRef.current !== null) return;
+
+    const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReducedMotion) {
+      dialog.close();
+      return;
+    }
+
+    setIsClosing(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      if (dialog.open) dialog.close();
+      closeTimerRef.current = null;
+      setIsClosing(false);
+    }, 180);
+  }
 
   function submitReview(event) {
     event.preventDefault();
     const form = event.currentTarget;
+    if (!form.reportValidity()) return;
+
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
-    const rating = String(data.get("rating") || "");
+    const role = String(data.get("role") || "").trim();
+    const selectedRating = Number(data.get("rating"));
     const review = String(data.get("review") || "").trim();
 
-    if (!name || !rating || !review) return;
+    if (!name) {
+      setFormFeedback("Please enter your name.");
+      form.elements.namedItem("name")?.focus();
+      return;
+    }
+    if (selectedRating < 1 || selectedRating > 5) {
+      setFormFeedback("Choose a rating from 1 to 5 stars.");
+      return;
+    }
+    if (!review) {
+      setFormFeedback("Please write a short review before continuing.");
+      form.elements.namedItem("review")?.focus();
+      return;
+    }
 
-    const message = `Review from: ${name}\nRating: ${rating}/5 stars\nReview: ${review}`;
-    window.open(
-      `${WHATSAPP_URL}?text=${encodeURIComponent(message)}`,
-      "_blank",
-      "noopener,noreferrer",
-    );
+    const message = [
+      `Review from: ${name}`,
+      role ? `Role: ${role}` : "",
+      `Rating: ${selectedRating}/5 stars`,
+      `Review: ${review}`,
+    ].filter(Boolean).join("\n");
+
+    let whatsappWindow;
+    try {
+      whatsappWindow = window.open("about:blank", "_blank");
+      if (!whatsappWindow) {
+        setFormFeedback("Your browser blocked the WhatsApp window. Allow pop-ups for this site and try again.");
+        return;
+      }
+      whatsappWindow.opener = null;
+      whatsappWindow.location.replace(`${WHATSAPP_URL}?text=${encodeURIComponent(message)}`);
+    } catch {
+      if (whatsappWindow && !whatsappWindow.closed) whatsappWindow.close();
+      setFormFeedback("WhatsApp could not be opened. Check your connection and try again.");
+      return;
+    }
+
     form.reset();
+    setRating(0);
+    setReviewRole("");
     setReviewText("");
-    setFormOpen(false);
-    setReviewStatus("Thank you for sharing your thoughts. Your review is ready to send in WhatsApp.");
+    setFormFeedback("");
+    setReviewStatus("Thank you for sharing your thoughts. Your review is ready in WhatsApp. Press Send there to submit it.");
+    closeReviewModal();
   }
 
   return (
     <section className="reviews-section page-shell section-rule" aria-labelledby="reviews-title">
       <SectionTopline number="04" title="Reviews" label="WHAT PEOPLE SAY" />
-      <h2 className="reviews-title" id="reviews-title">What people say</h2>
-      {reviews.length > 0 && (
+      <div className="reviews-heading-row">
+        <div className="reviews-heading-copy">
+          <h2 className="reviews-title" id="reviews-title">What people <em>say.</em></h2>
+          <p className="reviews-subtitle">Honest feedback, shared with permission.</p>
+        </div>
+        <button
+          className="button button-dark review-open-button"
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls="review-modal"
+          style={tealButton}
+          onClick={openReviewModal}
+        >
+          Write a Review <span aria-hidden="true">↗</span>
+        </button>
+      </div>
+      {hasApprovedReviews && (
         <div className="approved-reviews">
           {reviews.map((review, index) => (
             <article className="approved-review" key={`${review.name}-${index}`}>
-              <div className="approved-review-heading">
-                <h3>{review.name}</h3>
-                <span aria-label={`${review.rating} out of 5 stars`}>
-                  {"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}
-                </span>
+              <div className="approved-review-header">
+                <div className="approved-review-heading">
+                  <h3>{review.name}</h3>
+                  {(review.role || review.designation) && (
+                    <p>{review.role || review.designation}</p>
+                  )}
+                </div>
+                <div
+                  className="approved-review-rating"
+                  aria-label={`${review.rating} out of 5 stars`}
+                >
+                  <span aria-hidden="true">{"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}</span>
+                  <small>{review.rating}/5</small>
+                </div>
               </div>
-              <p>{review.review}</p>
+              <blockquote>{review.review}</blockquote>
             </article>
           ))}
         </div>
       )}
-      <button
-        className="button button-outline review-toggle"
-        type="button"
-        aria-expanded={formOpen}
-        aria-controls="review-form"
-        onClick={() => {
-          setFormOpen((open) => !open);
-          setReviewStatus("");
+      {!hasApprovedReviews && (
+        <p className="reviews-empty-state">Approved testimonials will appear here.</p>
+      )}
+      {reviewStatus && <p className="review-status" role="status">{reviewStatus}</p>}
+
+      <dialog
+        className={`review-modal${isClosing ? " is-closing" : ""}`}
+        id="review-modal"
+        ref={dialogRef}
+        aria-labelledby="review-modal-title"
+        aria-describedby="review-modal-description"
+        onCancel={(event) => {
+          event.preventDefault();
+          closeReviewModal();
+        }}
+        onClose={() => {
+          if (closeTimerRef.current !== null) {
+            window.clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = null;
+          }
+          setIsClosing(false);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) closeReviewModal();
         }}
       >
-        {formOpen ? "Close form" : "Add a review"}
-      </button>
-      <form
-        className="review-form"
-        id="review-form"
-        hidden={!formOpen}
-        onSubmit={submitReview}
-      >
-        <div className="review-form-grid">
-          <div className="review-field">
-            <label htmlFor="review-name">Name <span>(required)</span></label>
-            <input
-              id="review-name"
-              name="name"
-              type="text"
-              autoComplete="name"
-              required
-            />
+        <div className="review-modal-content">
+          <div className="review-modal-header">
+            <div>
+              <p className="eyebrow">Share your experience</p>
+              <h2 id="review-modal-title">Write a review</h2>
+              <p className="review-modal-description" id="review-modal-description">
+                Your review opens in WhatsApp. It will appear here only after it is approved and added to the review list.
+              </p>
+            </div>
+            <button
+              className="review-modal-close"
+              type="button"
+              aria-label="Close review form"
+              title="Close"
+              onClick={closeReviewModal}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
           </div>
-          <div className="review-field">
-            <label htmlFor="review-rating">Rating <span>(1–5 stars, required)</span></label>
-            <select id="review-rating" name="rating" defaultValue="" required>
-              <option value="" disabled>Choose a rating</option>
-              <option value="1">1 star · ★☆☆☆☆</option>
-              <option value="2">2 stars · ★★☆☆☆</option>
-              <option value="3">3 stars · ★★★☆☆</option>
-              <option value="4">4 stars · ★★★★☆</option>
-              <option value="5">5 stars · ★★★★★</option>
-            </select>
-          </div>
-          <div className="review-field review-text-field">
-            <label htmlFor="review-text">Review <span>(required, up to 300 characters)</span></label>
-            <textarea
-              id="review-text"
-              name="review"
-              maxLength={300}
-              required
-              value={reviewText}
-              onChange={(event) => setReviewText(event.target.value)}
-              aria-describedby="review-character-count"
-            />
-            <span className="review-character-count" id="review-character-count" aria-live="polite">
-              {reviewText.length}/300
-            </span>
-          </div>
+
+          <form className="review-modal-form" onSubmit={submitReview}>
+            <div className="review-modal-grid">
+              <div className="review-field">
+                <label htmlFor="review-name">Name <span>(required)</span></label>
+                <input
+                  autoFocus
+                  id="review-name"
+                  name="name"
+                  type="text"
+                  autoComplete="name"
+                  required
+                />
+              </div>
+              <div className="review-field">
+                <label htmlFor="review-role">Professional role <span>(optional)</span></label>
+                <input
+                  id="review-role"
+                  name="role"
+                  type="text"
+                  autoComplete="organization-title"
+                  value={reviewRole}
+                  onChange={(event) => setReviewRole(event.target.value)}
+                />
+              </div>
+              <fieldset className="review-rating-fieldset">
+                <legend>Rating <span>(required)</span></legend>
+                <div className="review-rating-options" aria-describedby="review-rating-help">
+                  {[1, 2, 3, 4, 5].map((value) => (
+                    <label
+                      className={`review-star-choice${rating >= value ? " is-selected" : ""}`}
+                      key={value}
+                      title={`${value} out of 5 stars`}
+                    >
+                      <input
+                        className="review-star-input"
+                        type="radio"
+                        name="rating"
+                        value={value}
+                        aria-label={`${value} out of 5 stars`}
+                        checked={rating === value}
+                        onChange={() => setRating(value)}
+                        required
+                      />
+                      <span aria-hidden="true">★</span>
+                    </label>
+                  ))}
+                  <span className="review-rating-help" id="review-rating-help">
+                    {rating ? `${rating} of 5` : "Choose a rating"}
+                  </span>
+                </div>
+              </fieldset>
+              <div className="review-field review-message-field">
+                <label htmlFor="review-text">Review <span>(required, up to 300 characters)</span></label>
+                <textarea
+                  id="review-text"
+                  name="review"
+                  maxLength={300}
+                  required
+                  value={reviewText}
+                  onChange={(event) => setReviewText(event.target.value)}
+                  aria-describedby="review-character-count"
+                />
+                <span className="review-character-count" id="review-character-count">
+                  {reviewText.length}/300
+                </span>
+              </div>
+            </div>
+
+            {formFeedback && <p className="review-form-feedback" role="alert">{formFeedback}</p>}
+            <div className="review-modal-actions">
+              <button className="button button-outline review-cancel-button" type="button" onClick={closeReviewModal}>
+                Cancel
+              </button>
+              <button className="button button-dark review-submit" type="submit" style={tealButton}>
+                Continue to WhatsApp <span aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </form>
         </div>
-        <button className="button button-dark review-submit" type="submit" style={tealButton}>
-          Send review on WhatsApp <span aria-hidden="true">↗</span>
-        </button>
-      </form>
-      {reviewStatus && <p className="review-status" role="status">{reviewStatus}</p>}
+      </dialog>
     </section>
   );
 }
@@ -1057,26 +1223,6 @@ function WorkPage() {
       </section>
     </>
   );
-  function ReviewForm() {
-  function send(e) {
-    e.preventDefault();
-    const d = new FormData(e.currentTarget);
-    const text = `Review from ${d.get("name")} (${d.get("rating")}/5): ${d.get("review")}`;
-    window.open(`${WHATSAPP_URL}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
-    e.target.reset();
-  }
-
-  return (
-    <form className="contact-form" onSubmit={send} style={{ background: "#09131d" }}>
-      <h3>Add a review</h3>
-      <label>Name<input name="name" required /></label>
-      <label>Rating (1 to 5)<input name="rating" type="number" min="1" max="5" required /></label>
-      <label>Your review<textarea name="review" required /></label>
-      <button className="button button-dark" style={tealButton}>Send review</button>
-    </form>
-  );
-  <div className="page-shell"><ReviewForm /></div>
-}
 }
 
 export default function App() {

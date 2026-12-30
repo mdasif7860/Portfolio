@@ -1,8 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
 import { FaEnvelope, FaLinkedinIn, FaWhatsapp } from "react-icons/fa";
+import {
+  getCountries,
+  getCountryCallingCode,
+  parsePhoneNumberFromString,
+} from "libphonenumber-js";
 
 const WHATSAPP_URL = "https://wa.me/918090642382";
 const tealButton = { background: "#70B2A8", color: "#111920" };
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+const phoneCountries = getCountries()
+  .map((code) => ({
+    code,
+    name: regionNames.of(code) || code,
+    callingCode: getCountryCallingCode(code),
+  }))
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 const skills = [
   {
@@ -49,7 +62,7 @@ const projects = [
     category: "Travel discovery",
     description:
       "A React travel website for browsing destination inspiration and trip stories, with a travel-planning call to action.",
-    role: "Website Development",
+    role: "Website development",
     features: [
       "Destination discovery",
       "Featured trips and travel stories",
@@ -564,6 +577,7 @@ function HomePage() {
   const [formStatus, setFormStatus] = useState(
     "WhatsApp will open with your message ready. Just press send.",
   );
+  const [phoneCountry, setPhoneCountry] = useState("IN");
 
    function submitContact(event) {
     event.preventDefault();
@@ -572,6 +586,8 @@ function HomePage() {
     const value = (key) => String(data.get(key) || "").trim();
     const name = value("name");
     const phone = value("phone");
+    const phoneInput = form.elements.namedItem("phone");
+    const parsedPhone = parsePhoneNumberFromString(phone, phoneCountry);
     const email = value("email");
     const message = value("message");
 
@@ -580,13 +596,27 @@ function HomePage() {
       return;
     }
 
-    const text = `Name: ${name}\nPhone: ${phone}\nEmail: ${email || "-"}\nMessage: ${message}`;
+    if (!parsedPhone?.isValid()) {
+      const selectedCountry =
+        phoneCountries.find(({ code }) => code === phoneCountry)?.name ||
+        "selected country";
+      phoneInput.setCustomValidity(
+        `Enter a valid phone number for ${selectedCountry}.`,
+      );
+      phoneInput.reportValidity();
+      phoneInput.focus();
+      return;
+    }
+    phoneInput.setCustomValidity("");
+
+    const text = `Name: ${name}\nPhone: ${parsedPhone.formatInternational()}\nEmail: ${email || "-"}\nMessage: ${message}`;
     window.open(
       `${WHATSAPP_URL}?text=${encodeURIComponent(text)}`,
       "_blank",
       "noopener,noreferrer",
     );
     form.reset();
+    setPhoneCountry("IN");
     setFormStatus("WhatsApp opened. Press send there to deliver your message.");
   }
 
@@ -849,15 +879,41 @@ function HomePage() {
               placeholder="Your name"
               required
             />
+            <label htmlFor="contact-country">Country / region</label>
+            <select
+              id="contact-country"
+              name="country"
+              value={phoneCountry}
+              required
+              onChange={(event) => {
+                setPhoneCountry(event.currentTarget.value);
+                event.currentTarget.form
+                  ?.elements.namedItem("phone")
+                  ?.setCustomValidity("");
+              }}
+            >
+              {phoneCountries.map(({ code, name, callingCode }) => (
+                <option key={code} value={code}>
+                  {name} (+{callingCode})
+                </option>
+              ))}
+            </select>
             <label htmlFor="contact-phone">Phone number</label>
             <input
               id="contact-phone"
               name="phone"
               type="tel"
-              autoComplete="tel"
-              placeholder="Your phone number"
+              autoComplete="tel-national"
+              inputMode="tel"
+              maxLength={32}
+              placeholder="Enter your phone number"
+              aria-describedby="contact-phone-hint"
               required
+              onChange={(event) => event.currentTarget.setCustomValidity("")}
             />
+            <span className="contact-phone-hint" id="contact-phone-hint">
+              Use your local number, or include its + country code.
+            </span>
             <label htmlFor="contact-email">Email (optional)</label>
             <input
               id="contact-email"
